@@ -75,6 +75,7 @@ Settings, as environment variables of Kimai (e.g. in `.env.local`, or `environme
 | `WEEKLY_TARGETS_NTFY_URL` | ntfy server, e.g. `https://ntfy.example.com` (required) |
 | `WEEKLY_TARGETS_NTFY_TOPIC` | topic, default `kimai-weekly-targets` |
 | `WEEKLY_TARGETS_NTFY_TOKEN` | access token, if the topic needs one |
+| `WEEKLY_TARGETS_NTFY_ICON` | URL of a JPEG or PNG the ntfy apps show as the notification's icon (optional) |
 | `WEEKLY_TARGETS_KIMAI_URL` | Kimai's address, e.g. `https://kimai.example.com`: tapping the notification opens the week's report |
 
 Run it once a week, e.g. on Monday morning with cron:

@@ -23,7 +23,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * get the time by customer. Meant to run once a week from cron.
  *
  * Settings come from the environment: WEEKLY_TARGETS_NTFY_URL (e.g. https://ntfy.example.com, required),
- * WEEKLY_TARGETS_NTFY_TOPIC (default "kimai-weekly-targets"), WEEKLY_TARGETS_NTFY_TOKEN (access token, optional) and
+ * WEEKLY_TARGETS_NTFY_TOPIC (default "kimai-weekly-targets"), WEEKLY_TARGETS_NTFY_TOKEN (access token, optional),
+ * WEEKLY_TARGETS_NTFY_ICON (URL of a JPEG or PNG shown as the notification's icon, optional) and
  * WEEKLY_TARGETS_KIMAI_URL (Kimai's public address, optional: tapping the notification opens the week's report).
  */
 #[AsCommand(name: 'weekly-targets:notify', description: 'Push the weekly targets of a week (default: the previous one) to ntfy')]
@@ -155,6 +156,9 @@ final class NotifyCommand extends Command
             'tags' => [$met < $count ? 'warning' : 'white_check_mark'],
             'priority' => 3,
         ];
+        if (($icon = $env('WEEKLY_TARGETS_NTFY_ICON')) !== '') {
+            $payload['icon'] = $icon;
+        }
         if (($kimai = rtrim($env('WEEKLY_TARGETS_KIMAI_URL'), '/')) !== '') {
             $payload['click'] = $kimai . '/' . rawurlencode($locale) . '/reporting/weekly_targets?date=' . $begin->format('Y-m-d');
         }
