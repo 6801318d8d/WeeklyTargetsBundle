@@ -16,11 +16,11 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
- * Pushes the weekly summary of one user and one week (by default the previous one) to ntfy: the week as the title; its
- * dates and totals, then all the time tracked by customer and the week's total; then the targets, the planned ("at
- * least") total and the time without a target. Durations as HH:MM:SS, like the rest of Kimai; dates and times in the
- * plugin's format (Settings → Weekly targets). Weeks without targets still get the time by customer. Meant to run once
- * a week from cron.
+ * Pushes the weekly summary of one user and one week (by default the previous one) to ntfy: title "Kimai: week N, M of
+ * K targets met" with one status tag; then the targets with the planned ("at least") total and the time without a
+ * target, all the time tracked by customer with the week's total, and the week's dates. Durations rounded to the
+ * minute ("2 h 40 min"); dates and times in the plugin's format (Settings → Weekly targets). Weeks without targets still
+ * get the time by customer. Meant to run once a week from cron.
  *
  * Settings come from the environment: WEEKLY_TARGETS_NTFY_URL (e.g. https://ntfy.example.com, required),
  * WEEKLY_TARGETS_NTFY_TOPIC (default "kimai-weekly-targets"), WEEKLY_TARGETS_NTFY_TOKEN (access token, optional) and
@@ -91,14 +91,10 @@ final class NotifyCommand extends Command
             foreach ($targets as [$name, $line]) {
                 $count++;
                 $met += $line['ok'] ? 1 : 0;
-                // table row: target | tracked of the target | difference
-                $lines[] = $this->row([
-                    ($line['ok'] ? '✅' : '❌') . ' ' . $this->md($name),
-                    $t('weekly_targets.notify_line', [
-                        '%tracked%' => $this->duration($line['actual']),
-                        '%target%' => ($line['type'] === WeeklyTargetsBundle::TYPE_AT_MOST ? '≤ ' : '≥ ') . $this->duration($line['target']),
-                    ]),
-                    $this->duration($line['diff'], true),
+                $lines[] = '- ' . ($line['ok'] ? '✅' : '❌') . ' ' . $this->md($name) . ': ' . $t('weekly_targets.notify_line', [
+                    '%tracked%' => $this->duration($line['actual']),
+                    '%target%' => ($line['type'] === WeeklyTargetsBundle::TYPE_AT_MOST ? '≤ ' : '≥ ') . $this->duration($line['target']),
+                    '%diff%' => $this->duration($line['diff'], true),
                 ]);
             }
         }
@@ -108,62 +104,43 @@ final class NotifyCommand extends Command
             return Command::SUCCESS;
         }
 
-        // Markdown (ntfy renders it in its apps): a bold heading and a table per section, blank lines between blocks; a
-        // line outside a table ends with two spaces, a hard break for ntfy's web app. Three columns at most: the Android
-        // app gives every column the same width. A notification that can't draw tables shows one line per row.
+        // Markdown (ntfy renders it in its apps, in the notification too), in the style of the server's other
+        // notifications: blocks apart by a blank line (else a line after a list joins its last item), each a bold
+        // heading and a list. No tables: the notification shade does not draw them. The targets first, since a
+        // collapsed notification shows only the title and the first lines; the count of targets met is in the title only
         $tracked = $report['tracked_total'];
-        // the title is the week, as its ISO number of the year's ISO weeks (28 December is always in the year's last
-        // week); the message starts with its dates and, on a line of its own, the week's totals (a collapsed
-        // notification shows only the title and the first lines)
-        $weeks = (int) (new \DateTimeImmutable($begin->format('o') . '-12-28'))->format('W');
-        $title = $t('weekly_targets.notify_title', ['%number%' => (string) (int) $begin->format('W'), '%weeks%' => (string) $weeks]);
-        $message = [
-            $this->format->date($begin) . ' – ' . $this->format->date($end) . '  ',
-            '**' . ($count > 0
-                ? $t('weekly_targets.notify_summary', ['%tracked%' => $this->duration($tracked), '%met%' => (string) $met, '%targets%' => (string) $count])
-                : $t('weekly_targets.notify_summary_no_targets', ['%tracked%' => $this->duration($tracked)])) . '**',
-        ];
-        // then what the week went into: every customer worked on, longest first, with its share, then their sum
-        $message[] = '';
-        $message[] = '**' . $t('weekly_targets.notify_customers') . '**';
-        $message[] = '';
-        $message[] = $this->row([$t('weekly_targets.notify_col_customer'), $t('weekly_targets.notify_col_time'), $t('weekly_targets.notify_col_share')]);
-        $message[] = '|:--|--:|--:|';
-        foreach ($report['by_customer'] as $row) {
-            $share = $tracked > 0 ? round(100 * $row['actual'] / $tracked) : 0;
-            $message[] = $this->row([
-                $this->md($row['customer']?->getName() ?? '–'),
-                $this->duration($row['actual']),
-                ($share < 1 ? '<1' : (string) $share) . "\u{00A0}%",
-            ]);
-        }
-        $message[] = $this->row(['**' . $t('weekly_targets.notify_total') . '**', '**' . $this->duration($tracked) . '**', '']);
-        // then the targets
+        $number = (string) (int) $begin->format('W');
+        $title = $count > 0
+            ? $t('weekly_targets.notify_title', ['%number%' => $number, '%met%' => (string) $met, '%targets%' => (string) $count])
+            : $t('weekly_targets.notify_title_no_targets', ['%number%' => $number, '%tracked%' => $this->duration($tracked)]);
+        $message = [];
         if ($count > 0) {
-            $message[] = '';
-            $message[] = '**' . $t('weekly_targets.notify_targets', ['%met%' => (string) $met, '%targets%' => (string) $count]) . '**';
-            $message[] = '';
-            $message[] = $this->row([$t('weekly_targets.notify_col_target'), $t('weekly_targets.notify_col_progress'), $t('weekly_targets.notify_col_diff')]);
-            $message[] = '|:--|--:|--:|';
-            array_push($message, ...$lines);
-            $notes = [];
+            $heading = '**' . $t('weekly_targets.notify_targets') . '**';
             if ($report['total'] !== null) {
-                $notes[] = $t('weekly_targets.notify_planned', [
+                $heading .= ': ' . $this->md($t('weekly_targets.notify_planned', [
                     '%tracked%' => $this->duration($report['total']['actual']),
                     '%target%' => $this->duration($report['total']['target']),
                     '%percent%' => (string) round($report['total']['percent']),
-                ]);
+                ]));
             }
+            array_push($message, $heading, ...$lines);
             if ($report['untargeted_actual'] > 0) {
-                $notes[] = $t('weekly_targets.notify_untargeted', ['%tracked%' => $this->duration($report['untargeted_actual'])]);
+                $message[] = '- ' . $this->md($t('weekly_targets.notify_untargeted', ['%tracked%' => $this->duration($report['untargeted_actual'])]));
             }
-            if ($notes !== []) {
-                $message[] = '';
-                foreach ($notes as $note) {
-                    $message[] = $this->md($note) . '  ';
-                }
-            }
+            $message[] = '';
         }
+        // what the week went into: every customer worked on, longest first, with its share; their sum in the heading
+        $message[] = '**' . $t('weekly_targets.notify_customers') . '**: ' . $this->duration($tracked);
+        foreach ($report['by_customer'] as $row) {
+            $share = $tracked > 0 ? round(100 * $row['actual'] / $tracked) : 0;
+            $message[] = '- ' . $this->md($row['customer']?->getName() ?? '–') . ': ' . $this->duration($row['actual'])
+                . ' (' . ($share < 1 ? '<1' : (string) $share) . "\u{00A0}%)";
+        }
+        // the week as its ISO number of the year's ISO weeks (28 December is always in the year's last week), its dates
+        $weeks = (int) (new \DateTimeImmutable($begin->format('o') . '-12-28'))->format('W');
+        $message[] = '';
+        $message[] = '**' . $t('weekly_targets.notify_week', ['%number%' => $number, '%weeks%' => (string) $weeks]) . '**: '
+            . $this->format->date($begin) . ' – ' . $this->format->date($end);
         // the local date and time at the bottom: the ntfy Android app shows dates only in the phone's locale format
         $message[] = '';
         $message[] = '🕒 ' . $this->format->dateTime($dateTimeFactory->createDateTime());
@@ -172,8 +149,10 @@ final class NotifyCommand extends Command
         $payload = [
             'topic' => $env('WEEKLY_TARGETS_NTFY_TOPIC') ?: 'kimai-weekly-targets',
             'title' => $title,
-            'message' => implode("\n", $message),
+            // every line ends with two spaces, a hard break for the clients that join single lines as Markdown does
+            'message' => implode("  \n", $message),
             'markdown' => true,
+            'tags' => [$met < $count ? 'warning' : 'white_check_mark'],
             'priority' => 3,
         ];
         if (($kimai = rtrim($env('WEEKLY_TARGETS_KIMAI_URL'), '/')) !== '') {
@@ -215,26 +194,29 @@ final class NotifyCommand extends Command
         return Command::SUCCESS;
     }
 
-    /** @param string[] $cells one row of a Markdown table */
-    private function row(array $cells): string
-    {
-        return '| ' . implode(' | ', $cells) . ' |';
-    }
-
     /** Text shown as it is in ntfy's Markdown: its special characters escaped */
     private function md(string $text): string
     {
         return addcslashes($text, '\\`*_[]<>#|~');
     }
 
-    /** HH:MM:SS, like the rest of Kimai, with a leading + or − when $signed */
+    /** Rounded to the minute, "2 h 40 min", "26 min", "4 h" (no-break space before the unit), with + or − when $signed */
     private function duration(?int $seconds, bool $signed = false): string
     {
         $seconds ??= 0;
-        $sign = $signed ? ($seconds < 0 ? '−' : '+') : ($seconds < 0 ? '−' : '');
-        $seconds = abs($seconds);
+        $sign = $seconds < 0 ? '−' : ($signed ? '+' : '');
+        $minutes = (int) round(abs($seconds) / 60);
+        $hours = intdiv($minutes, 60);
+        $minutes %= 60;
+        $parts = [];
+        if ($hours > 0) {
+            $parts[] = $hours . "\u{00A0}h";
+        }
+        if ($minutes > 0 || $hours === 0) {
+            $parts[] = $minutes . "\u{00A0}min";
+        }
 
-        return \sprintf('%s%02d:%02d:%02d', $sign, intdiv($seconds, 3600), intdiv($seconds, 60) % 60, $seconds % 60);
+        return $sign . implode(' ', $parts);
     }
 
 }

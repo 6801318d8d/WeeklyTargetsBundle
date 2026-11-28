@@ -11,7 +11,8 @@ paper X") and limits ("at most 5 hours a week of leisure"):
   without any target, all the week's time by customer (targets or not), and the week's total;
 - a **Date and time format** setting (System → Settings → Weekly targets): ISO 8601 (`2026-12-31 18:30`, the
   default), `31/12/2026 18:30`, `31.12.2026 18:30` or `12/31/2026 6:30 PM`. Every date and time of the report and of
-  the weekly summary follows it; durations are always `HH:MM:SS`, as everywhere in Kimai.
+  the weekly summary follows it; durations are `HH:MM:SS` in the report, as everywhere in Kimai, and rounded to the
+  minute in the summary (`2 h 40 min`).
 
 - optionally, a **weekly summary** pushed to [ntfy](https://ntfy.sh), e.g. every Monday for the week just ended (see
   below).
@@ -40,16 +41,32 @@ Kimai's own time budgets are either for the whole lifetime of a project or month
 bin/console weekly-targets:notify --user=<username> [--week=YYYY-MM-DD] [--dry-run] --env=prod
 ```
 
-pushes one week of one user, by default the previous week, to an ntfy topic. The title is "Kimai: HH:MM tracked,
-N of M targets met", with ✅ when all are met and ⚠️ otherwise (📊 and no target count when no target is set). The
-message is Markdown (ntfy renders it in its apps): the week first, so that a collapsed notification shows it, as
-its ISO week number of the year's weeks ("Week 43 of 53") with its dates on the next line; then
-a table of all the time tracked in the week by customer, longest first, with its share of the week, and the week's
-total; then a table of the targets (✅ / ❌ and name, tracked of target, difference), the planned "at least" total
-and the time without a target; at the bottom the date and time it was sent. Tables have three columns at most, since
-some apps give every column the same width. Durations are `HH:MM:SS`. Nothing is sent when the week has
-neither targets nor tracked time. The texts follow the user's language (English and Italian are included);
-`--dry-run` prints the notification instead of sending it.
+pushes one week of one user, by default the previous week, to an ntfy topic. The title is "Kimai: week 47, N of M
+targets met", tagged ✅ when all are met and ⚠️ otherwise ("Kimai: week 47, 2 h 40 min tracked" and ✅ when no target
+is set). The message is Markdown (ntfy renders it in its apps, in the notification too), in blocks apart by a blank
+line, each a bold heading and a list, with no tables (the notification shade does not draw them): first the targets,
+so that a collapsed notification shows them, with the planned "at least" total in the heading, then one line per
+target (✅ / ❌, name, tracked of target, difference) and the time without a target; then all the time tracked in the
+week by customer, longest first, with its share of the week and the week's total in the heading; then the week as its
+ISO week number of the year's weeks ("Week 47 of 53") and its dates; at the bottom the date and time it was sent.
+Every line ends with a hard break. Durations are rounded to the minute (`2 h 40 min`, `26 min`). Nothing is sent
+when the week has neither targets nor tracked time. The texts follow the user's language (English and Italian are
+included); `--dry-run` prints the notification instead of sending it. For example:
+
+```text
+Kimai: week 47, 0 of 1 targets met
+**Targets**: 0 min of 4 h planned (0 %)
+- ❌ Project A: 0 min of ≥ 4 h (−4 h)
+- Without a target: 2 h 40 min
+
+**Time by customer**: 2 h 40 min
+- Customer B: 1 h 26 min (54 %)
+- Customer C: 1 h 14 min (46 %)
+
+**Week 47 of 53**: 2026-11-16 – 2026-11-22
+
+🕒 2026-11-23 08:00
+```
 
 Settings, as environment variables of Kimai (e.g. in `.env.local`, or `environment:` of the Docker container):
 

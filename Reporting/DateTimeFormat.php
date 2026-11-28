@@ -6,7 +6,8 @@ use App\Configuration\SystemConfiguration;
 
 /**
  * The plugin's one date and time format, chosen in Kimai's settings (System → Settings → Weekly targets): every date
- * and time of the report and of the ntfy summary follows it. Durations are always HH:MM:SS, as everywhere in Kimai.
+ * and time of the report and of the ntfy summary follows it. Durations are HH:MM:SS in the report, as everywhere in
+ * Kimai; the summary rounds them to the minute.
  */
 final class DateTimeFormat
 {
